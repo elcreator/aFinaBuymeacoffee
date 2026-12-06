@@ -203,6 +203,7 @@ it('verifier throws only for authentication failures', function () {
 it('registers the verifier and processor with the kernel registry from the provider', function () {
     $this->app->instance(\Elcreator\aFina\Connections\ConnectionRepository::class, $this->repo);
     $this->app->instance(\Elcreator\aFina\Events\EventPublisher::class, new \Elcreator\aFina\Outbox\OutboxPublisher(new \Elcreator\aFina\Events\SubscriptionRegistry(), 'eu'));
+    $this->app->instance(\Elcreator\aFina\Facts\CanonicalFactRegistry::class, new \Elcreator\aFina\Facts\DatabaseFactRegistry());
     $provider = new aFinaBuymeacoffeeServiceProvider($this->app);
     $provider->register();
     $this->app->singleton(WebhookRegistry::class);

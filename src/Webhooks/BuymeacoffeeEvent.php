@@ -2,6 +2,8 @@
 
 namespace Elcreator\aFinaBuymeacoffee\Webhooks;
 
+use Elcreator\aFinaBuymeacoffee\Payments\RawNumbers;
+
 /**
  * A tolerantly parsed webhook envelope. Parsing never throws: a signed body that does not fit is
  * still an authentic delivery, and is quarantined later instead of being answered with an error.
@@ -21,6 +23,7 @@ final readonly class BuymeacoffeeEvent
      * @param array<string, mixed> $data
      * @param string|null $dedupKey natural key; null when the payload has no usable object id
      * @param string|null $problem why the envelope cannot be processed, null when it can
+     * @param array<string, string> $numbers number literals of selected `data` members, exactly as written in the body
      */
     private function __construct(
         public string $type,
@@ -31,6 +34,7 @@ final readonly class BuymeacoffeeEvent
         public array $data,
         public ?string $dedupKey,
         public ?string $problem,
+        public array $numbers = [],
     ) {
     }
 
@@ -68,6 +72,7 @@ final readonly class BuymeacoffeeEvent
         $key = $id === null || $type === '' ? null : $type . '|' . $id . '|' . $status
             . (self::isStateChange($type) ? '|' . $created : '');
 
-        return new self($type, $live, $int($json['event_id'] ?? null), $int($json['attempt'] ?? null), $created, $data, $key, $problem);
+        return new self($type, $live, $int($json['event_id'] ?? null), $int($json['attempt'] ?? null), $created, $data, $key, $problem,
+            RawNumbers::dataLiterals($rawBody, ['amount', 'application_fee']));
     }
 }
