@@ -1,0 +1,86 @@
+<?php
+
+namespace Elcreator\aFinaBuymeacoffee\Connection;
+
+use Elcreator\aFina\Connections\Connection;
+use Elcreator\aFina\Connections\ConnectionInterface;
+use Elcreator\aFina\Connections\ConnectionRepository;
+use Elcreator\aFina\Connectors\ConnectorInterface;
+use Elcreator\aFina\Connectors\ConnectorManifest;
+use Elcreator\aFinaBuymeacoffee\aFinaBuymeacoffeeServiceProvider;
+
+/**
+ * Buy Me a Coffee: notifications only. The payment happens on their side; the site
+ * receives webhooks, so the manifest declares no operations.
+ */
+final class BuymeacoffeeConnector implements ConnectorInterface
+{
+    public const ID = 'buymeacoffee';
+
+    /** @param \Closure(): string $siteUrl public base URL of the site */
+    public function __construct(private ConnectionRepository $connections, private \Closure $siteUrl)
+    {
+    }
+
+    public static function manifest(): ConnectorManifest
+    {
+        $field = static fn (string $key, string $type, bool $required = false): array => [
+            'key' => $key, 'type' => $type, 'label' => 'aFinaBuymeacoffee::global.field_' . $key, 'required' => $required,
+        ];
+
+        return new ConnectorManifest(
+            id: self::ID,
+            labelKey: 'aFinaBuymeacoffee::global.connector_buymeacoffee',
+            package: 'elcreator/afinabuymeacoffee',
+            version: aFinaBuymeacoffeeServiceProvider::VERSION,
+            type: 'notifications',
+            domains: ['support', 'membership'],
+            publicSettings: [$field('label', 'string')],
+            secretSettings: [$field('signing_secret', 'string', true)],
+            operations: [],
+            environments: ConnectionSettings::ENVIRONMENTS,
+            connectorClass: self::class,
+        );
+    }
+
+    /** The address to paste into the Buy Me a Coffee dashboard (Integrations, Webhooks). */
+    public function webhookUrl(ConnectionInterface $connection): string
+    {
+        if (!$connection instanceof Connection) {
+            $connection = $this->connections->get($connection->id());
+        }
+
+        return rtrim(($this->siteUrl)(), '/') . '/afina/webhooks/' . $connection->publicId();
+    }
+
+    public function capabilities(ConnectionInterface $connection): array
+    {
+        return ['notifications'];
+    }
+
+    /**
+     * Local checks only: nothing can be probed on the Buy Me a Coffee side.
+     *
+     * @return array<string, mixed>
+     */
+    public function health(ConnectionInterface $connection): array
+    {
+        $connection = $this->connections->get($connection->id());
+        $checks = [
+            ['name' => 'aFinaBuymeacoffee::global.health_secret', 'ok' => $connection->hasCredentials(),
+                'message' => $connection->hasCredentials() ? null : 'aFinaBuymeacoffee::global.health_secret_missing'],
+            ['name' => 'aFinaBuymeacoffee::global.health_status', 'ok' => $connection->status() === 'active', 'message' => null],
+        ];
+
+        if ($connection->environment() === 'test') {
+            $checks[] = ['name' => 'aFinaBuymeacoffee::global.health_test_mode', 'ok' => true, 'message' => null];
+        }
+
+        return [
+            'ok' => !in_array(false, array_column($checks, 'ok'), true),
+            'message' => 'aFinaBuymeacoffee::global.health_ok',
+            'webhook_url' => $this->webhookUrl($connection),
+            'checks' => $checks,
+        ];
+    }
+}

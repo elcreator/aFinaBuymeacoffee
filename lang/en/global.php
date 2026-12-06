@@ -1,0 +1,24 @@
+<?php
+
+/**
+ * English source messages. The only locale edited by hand; other locales are
+ * produced from it by a translator.
+ */
+return [
+    'module_name' => 'aFinaBuymeacoffee',
+    'connector_buymeacoffee' => 'Buy Me a Coffee',
+
+    'field_label' => 'Display name',
+    'field_signing_secret' => 'Signing secret',
+
+    'webhook_url_help' => 'Paste this address into your Buy Me a Coffee dashboard under Integrations, Webhooks.',
+
+    'health_ok' => 'The connection is ready to receive notifications.',
+    'health_secret' => 'Signing secret',
+    'health_secret_missing' => 'The signing secret is not set. Copy it from the webhook page of your Buy Me a Coffee dashboard.',
+    'health_status' => 'Connection status',
+    'health_test_mode' => 'Test connection: notifications sent with the test button are accepted, live ones are not.',
+
+    'error_settings_invalid' => 'The connection settings are invalid.',
+    'error_secret_invalid' => 'The signing secret is empty, too long or contains spaces.',
+];
