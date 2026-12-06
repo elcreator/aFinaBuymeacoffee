@@ -10,4 +10,10 @@ return [
     'enable' => (bool) env('AFINABUYMEACOFFEE_ENABLE', true),
     // Days without any event, while subscriptions are active, before health warns that the webhook may be disabled.
     'silent_days' => (int) env('AFINABUYMEACOFFEE_SILENT_DAYS', 35),
+    // Page button: the Buy Me a Coffee page name, label (empty = default) and colour. Snippet parameters override these.
+    'button' => [
+        'slug' => (string) env('AFINABUYMEACOFFEE_BUTTON_SLUG', ''),
+        'text' => (string) env('AFINABUYMEACOFFEE_BUTTON_TEXT', ''),
+        'color' => (string) env('AFINABUYMEACOFFEE_BUTTON_COLOR', '#FFDD00'),
+    ],
 ];

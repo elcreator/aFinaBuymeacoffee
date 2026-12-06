@@ -11,6 +11,7 @@ use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionHealth;
 use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionStateHandler;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeWebhookProcessor;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeWebhookVerifier;
+use Elcreator\aFinaBuymeacoffee\Widget\ButtonRenderer;
 use EvolutionCMS\ServiceProvider;
 
 /**
@@ -63,5 +64,26 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(dirname(__DIR__) . '/database/migrations');
         $this->loadTranslationsFrom(dirname(__DIR__) . '/lang', self::NAME);
+        $this->registerSnippets();
+    }
+
+    /**
+     * `[[bmcButton]]` or `[[bmcButton? &slug=`name` &text=`Support me` &color=`#FFDD00`]]`.
+     * Needs no aFina connection: it is a link until the visitor clicks it.
+     */
+    protected function registerSnippets(): void
+    {
+        evo()->addSnippet('bmcButton', static function ($params = []): string {
+            $params = is_array($params) ? $params : [];
+            $defaults = (array) config('cms.settings.' . self::NAME . '.button', []);
+
+            foreach (['slug', 'text', 'color'] as $key) {
+                if (!isset($params[$key]) || $params[$key] === '') {
+                    $params[$key] = $defaults[$key] ?? '';
+                }
+            }
+
+            return ButtonRenderer::render($params, (string) __(self::NAME . '::global.button_text'));
+        }, '');
     }
 }
