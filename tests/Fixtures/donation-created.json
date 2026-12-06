@@ -1,0 +1,30 @@
+{
+  "event_id": 1234,
+  "type": "donation.created",
+  "live_mode": true,
+  "created": 1719825600,
+  "attempt": 1,
+  "data": {
+    "id": 98765,
+    "object": "payment",
+    "transaction_id": "pi_3QxxxxxYyyyyy",
+    "status": "succeeded",
+    "refunded": "false",
+    "amount": 15.0,
+    "coffee_count": 3,
+    "coffee_price": 5.0,
+    "currency": "USD",
+    "total_amount_charged": 15.0,
+    "application_fee": 0.75,
+    "supporter_name": "Alex",
+    "supporter_name_type": "default",
+    "supporter_id": 42,
+    "supporter_email": "alex@example.com",
+    "support_note": "Keep up the great work!",
+    "note_hidden": "false",
+    "support_type": "Supporter",
+    "message": "Alex bought 3 coffees",
+    "created_at": 1719825600,
+    "refunded_at": null
+  }
+}
