@@ -8,6 +8,7 @@ use Elcreator\aFina\Connections\ConnectionRepository;
 use Elcreator\aFina\Connectors\ConnectorInterface;
 use Elcreator\aFina\Connectors\ConnectorManifest;
 use Elcreator\aFinaBuymeacoffee\aFinaBuymeacoffeeServiceProvider;
+use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionHealth;
 
 /**
  * Buy Me a Coffee: notifications only. The payment happens on their side; the site
@@ -18,7 +19,7 @@ final class BuymeacoffeeConnector implements ConnectorInterface
     public const ID = 'buymeacoffee';
 
     /** @param \Closure(): string $siteUrl public base URL of the site */
-    public function __construct(private ConnectionRepository $connections, private \Closure $siteUrl)
+    public function __construct(private ConnectionRepository $connections, private \Closure $siteUrl, private ?SubscriptionHealth $subscriptions = null)
     {
     }
 
@@ -76,8 +77,16 @@ final class BuymeacoffeeConnector implements ConnectorInterface
             $checks[] = ['name' => 'aFinaBuymeacoffee::global.health_test_mode', 'ok' => true, 'message' => null];
         }
 
+        // A warning is advice, not a failure: it does not turn the connection unhealthy.
+        $ok = !in_array(false, array_column($checks, 'ok'), true);
+
+        if ($this->subscriptions?->silent($connection)) {
+            $checks[] = ['name' => 'aFinaBuymeacoffee::global.health_silent', 'ok' => false, 'level' => 'warning',
+                'message' => 'aFinaBuymeacoffee::global.health_silent_message'];
+        }
+
         return [
-            'ok' => !in_array(false, array_column($checks, 'ok'), true),
+            'ok' => $ok,
             'message' => 'aFinaBuymeacoffee::global.health_ok',
             'webhook_url' => $this->webhookUrl($connection),
             'checks' => $checks,

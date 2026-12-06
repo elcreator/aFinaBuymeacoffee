@@ -4,8 +4,11 @@ namespace Elcreator\aFinaBuymeacoffee;
 
 use Elcreator\aFina\Connections\ConnectionRepository;
 use Elcreator\aFina\Connectors\ConnectorRegistry;
+use Elcreator\aFina\Events\EventPublisher;
 use Elcreator\aFina\Webhooks\WebhookRegistry;
 use Elcreator\aFinaBuymeacoffee\Connection\BuymeacoffeeConnector;
+use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionHealth;
+use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionStateHandler;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeWebhookProcessor;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeWebhookVerifier;
 use EvolutionCMS\ServiceProvider;
@@ -27,6 +30,7 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
         $this->app->singleton(BuymeacoffeeConnector::class, fn ($app) => new BuymeacoffeeConnector(
             $app->make(ConnectionRepository::class),
             static fn (): string => (string) evo()->getConfig('site_url', ''),
+            new SubscriptionHealth((int) config('cms.settings.' . self::NAME . '.silent_days', SubscriptionHealth::DEFAULT_SILENT_DAYS)),
         ));
 
         // The manifest is trusted code, registered once whenever the kernel registry appears.
@@ -45,7 +49,7 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
         $webhooks = fn (WebhookRegistry $registry) => $registry->register(
             BuymeacoffeeConnector::ID,
             new BuymeacoffeeWebhookVerifier($this->app->make(ConnectionRepository::class)),
-            new BuymeacoffeeWebhookProcessor(),
+            new BuymeacoffeeWebhookProcessor(new SubscriptionStateHandler($this->app->make(EventPublisher::class))),
         );
 
         if ($this->app->resolved(WebhookRegistry::class)) {
@@ -57,6 +61,7 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->loadMigrationsFrom(dirname(__DIR__) . '/database/migrations');
         $this->loadTranslationsFrom(dirname(__DIR__) . '/lang', self::NAME);
     }
 }
