@@ -27,8 +27,10 @@ function bmcSources(): string
 }
 
 it('boots on the kernel alone, without sCommerce, Finance, aDolibarr or aSync', function () {
-    expect(class_exists('Seiger\\sCommerce\\sCommerce'))->toBeFalse()
-        ->and(class_exists('Elcreator\\aFina\\Finance\\FinanceServiceProvider'))->toBeFalse();
+    // aFina ships an optional Finance layer; this package must never load it.
+    $optional = static fn () => array_values(array_filter(get_declared_classes(), static fn (string $c) =>
+        str_starts_with($c, 'Elcreator\\aFina\\Finance\\') || str_starts_with($c, 'Seiger\\sCommerce\\')));
+    $before = $optional();
 
     $provider = new aFinaBuymeacoffeeServiceProvider($this->app);
     $provider->register();
@@ -37,7 +39,8 @@ it('boots on the kernel alone, without sCommerce, Finance, aDolibarr or aSync', 
     $provider->boot();
     $this->app->singleton(ConnectorRegistry::class);
 
-    expect($this->app->make(ConnectorRegistry::class)->has('buymeacoffee'))->toBeTrue();
+    expect($this->app->make(ConnectorRegistry::class)->has('buymeacoffee'))->toBeTrue()
+        ->and(array_values(array_diff($optional(), $before)))->toBe([]);
 
     $composer = json_decode((string) file_get_contents(bmcPath('composer.json')), true);
     $deps = [...array_keys($composer['require']), ...array_keys($composer['require-dev']), ...array_keys($composer['suggest'] ?? [])];
