@@ -56,9 +56,9 @@ function bmcRepository(): ConnectionRepository
 }
 
 /** A stored connection with the signing secret set. */
-function bmcConnection(ConnectionRepository $repo, string $environment = 'live', bool $withSecret = true, string $status = 'active'): \Elcreator\aFina\Connections\Connection
+function bmcConnection(ConnectionRepository $repo, string $environment = 'live', bool $withSecret = true, string $status = 'active', string $account = 'demo-creator'): \Elcreator\aFina\Connections\Connection
 {
-    $connection = $repo->upsert(new ConnectionChange('buymeacoffee', 'notifications', $environment, 'demo-creator', $status, ['label' => 'Demo page']));
+    $connection = $repo->upsert(new ConnectionChange('buymeacoffee', 'notifications', $environment, $account, $status, ['label' => 'Demo page']));
 
     return $withSecret ? $repo->replaceCredentials($connection->id(), 0, ['signing_secret' => BMC_TEST_SECRET]) : $connection;
 }

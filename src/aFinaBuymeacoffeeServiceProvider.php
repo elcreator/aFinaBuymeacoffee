@@ -4,7 +4,10 @@ namespace Elcreator\aFinaBuymeacoffee;
 
 use Elcreator\aFina\Connections\ConnectionRepository;
 use Elcreator\aFina\Connectors\ConnectorRegistry;
+use Elcreator\aFina\Webhooks\WebhookRegistry;
 use Elcreator\aFinaBuymeacoffee\Connection\BuymeacoffeeConnector;
+use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeWebhookProcessor;
+use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeWebhookVerifier;
 use EvolutionCMS\ServiceProvider;
 
 /**
@@ -37,6 +40,18 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
             $register($this->app->make(ConnectorRegistry::class));
         } else {
             $this->app->afterResolving(ConnectorRegistry::class, $register);
+        }
+
+        $webhooks = fn (WebhookRegistry $registry) => $registry->register(
+            BuymeacoffeeConnector::ID,
+            new BuymeacoffeeWebhookVerifier($this->app->make(ConnectionRepository::class)),
+            new BuymeacoffeeWebhookProcessor(),
+        );
+
+        if ($this->app->resolved(WebhookRegistry::class)) {
+            $webhooks($this->app->make(WebhookRegistry::class));
+        } else {
+            $this->app->afterResolving(WebhookRegistry::class, $webhooks);
         }
     }
 
