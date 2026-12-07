@@ -47,6 +47,14 @@ final class BmcTestCore
         return self::$config[$key] ?? $default;
     }
 
+    /** @var array<string, callable> */
+    public static array $snippets = [];
+
+    public function addSnippet($name, $code, $namespace = '#', array $defaults = []): void
+    {
+        self::$snippets[$namespace . $name] = $code;
+    }
+
     public function getLoginUserID(string $context = ''): int
     {
         return 0;
