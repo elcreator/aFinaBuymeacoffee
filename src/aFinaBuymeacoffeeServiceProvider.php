@@ -6,6 +6,7 @@ use Elcreator\aFina\Connections\ConnectionRepository;
 use Elcreator\aFina\Connectors\ConnectorRegistry;
 use Elcreator\aFina\Events\EventPublisher;
 use Elcreator\aFina\Facts\CanonicalFactRegistry;
+use Elcreator\aFina\Facts\FactQueries;
 use Elcreator\aFina\Webhooks\WebhookRegistry;
 use Elcreator\aFinaBuymeacoffee\Connection\BuymeacoffeeConnector;
 use Elcreator\aFinaBuymeacoffee\Payments\PaymentFactHandler;
@@ -55,7 +56,11 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
             new BuymeacoffeeWebhookVerifier($this->app->make(ConnectionRepository::class)),
             new BuymeacoffeeWebhookProcessor(new CompositeEventHandler([
                 new SubscriptionStateHandler($this->app->make(EventPublisher::class)),
-                new PaymentFactHandler($this->app->make(CanonicalFactRegistry::class), $this->app->make(EventPublisher::class)),
+                new PaymentFactHandler(
+                    $this->app->make(CanonicalFactRegistry::class),
+                    $this->app->make(EventPublisher::class),
+                    $this->app->make(FactQueries::class),
+                ),
             ])),
         );
 

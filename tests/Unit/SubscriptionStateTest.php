@@ -36,7 +36,7 @@ beforeEach(function () {
     $this->handler = new SubscriptionStateHandler(new OutboxPublisher(new SubscriptionRegistry(), 'eu'), fn () => $this->now);
     $this->connection = bmcConnection(bmcRepository());
     $this->feed = fn (BuymeacoffeeEvent $e, string $env = 'live') => $this->handler->handle($this->connection, $e, $env);
-    $this->rows = fn (string $env = 'live') => DB::table('afina_bmc_subscriptions')->where('environment', $env)->get();
+    $this->rows = fn (string $env = 'live') => DB::table('bmc_subscriptions')->where('environment', $env)->get();
     $this->published = fn () => DB::table('afina_events')->where('event_type', 'SupportStatusChanged')->orderBy('stream_seq')->get();
 });
 
@@ -46,7 +46,7 @@ it('ends at the state of the latest created in any delivery order', function () 
     $cancelled = bmcSubEvent('membership.cancelled', 300);
 
     foreach ([[$started, $paused, $cancelled], [$cancelled, $paused, $started], [$paused, $cancelled, $started], [$cancelled, $started, $paused]] as $i => $order) {
-        DB::table('afina_bmc_subscriptions')->delete();
+        DB::table('bmc_subscriptions')->delete();
 
         foreach ($order as $event) {
             ($this->feed)($event);
@@ -81,8 +81,8 @@ it('stores no supporter data', function () {
     ($this->feed)(bmcSubEvent('membership.started', 100));
     ($this->feed)(bmcSubEvent('recurring_donation.started', 110, ['id' => 502, 'object' => 'recurring_donation']));
 
-    $columns = Schema::getColumnListing('afina_bmc_subscriptions');
-    $dump = json_encode([DB::table('afina_bmc_subscriptions')->get(), DB::table('afina_bmc_activity')->get(), ($this->published)()]);
+    $columns = Schema::getColumnListing('bmc_subscriptions');
+    $dump = json_encode([DB::table('bmc_subscriptions')->get(), DB::table('bmc_activity')->get(), ($this->published)()]);
 
     expect($columns)->not->toContain('supporter_email', 'supporter_name', 'supporter_id', 'support_note', 'supporter_feedback', 'note_hidden')
         ->and($dump)->not->toContain('alex@example.com')->not->toContain('Alex')->not->toContain('Secret note')->not->toContain('Great')
@@ -149,9 +149,9 @@ it('applies on top of the row that won a concurrent insert, retrying only once',
     $raced = false;
     // The competing delivery commits its row right before our insert runs.
     DB::connection()->beforeExecuting(function (string $sql) use (&$raced) {
-        if (!$raced && str_starts_with(strtolower($sql), 'insert into "afina_bmc_subscriptions"')) {
+        if (!$raced && str_starts_with(strtolower($sql), 'insert into "bmc_subscriptions"')) {
             $raced = true;
-            DB::connection()->getPdo()->exec("insert into afina_bmc_subscriptions (connection_id, environment, subscription_id, kind, status, last_created, revision)
+            DB::connection()->getPdo()->exec("insert into bmc_subscriptions (connection_id, environment, subscription_id, kind, status, last_created, revision)
                 values ('{$this->connection->id()}', 'live', '501', 'membership', 'active', 100, 1)");
         }
     });
@@ -169,9 +169,9 @@ it('applies on top of the row that won a concurrent insert, retrying only once',
 it('rethrows a second unique violation and never retries other database errors', function (string $message, int $attempts) {
     $inserts = 0;
     DB::connection()->beforeExecuting(function (string $sql) use (&$inserts) {
-        $inserts += str_starts_with(strtolower($sql), 'insert into "afina_bmc_subscriptions"') ? 1 : 0;
+        $inserts += str_starts_with(strtolower($sql), 'insert into "bmc_subscriptions"') ? 1 : 0;
     });
-    DB::statement("create trigger bmc_fail before insert on afina_bmc_subscriptions begin select raise(abort, '{$message}'); end");
+    DB::statement("create trigger bmc_fail before insert on bmc_subscriptions begin select raise(abort, '{$message}'); end");
     $thrown = null;
 
     try {
@@ -185,7 +185,7 @@ it('rethrows a second unique violation and never retries other database errors',
         ->and($inserts)->toBe($attempts)
         ->and(($this->rows)())->toHaveCount(0);
 })->with([
-    'unique, retried once' => ['UNIQUE constraint failed: afina_bmc_subscriptions.subscription_id', 2],
+    'unique, retried once' => ['UNIQUE constraint failed: bmc_subscriptions.subscription_id', 2],
     'other error, not retried' => ['value too long for column', 1],
 ]);
 
@@ -206,7 +206,7 @@ it('keeps the first stored state for a same-second change it cannot order, throu
     $seven = $send(7, 1);
     $eight = $send(8, 2);
     $retry = $send(7, 3);
-    $row = DB::table('afina_bmc_subscriptions')->where('connection_id', $connection->id())->first();
+    $row = DB::table('bmc_subscriptions')->where('connection_id', $connection->id())->first();
 
     expect($seven->body)->toBe(['status' => 'accepted'])
         ->and($eight->body)->toBe(['status' => 'accepted'])
