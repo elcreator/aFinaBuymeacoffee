@@ -8,4 +8,6 @@
  */
 return [
     'enable' => (bool) env('AFINABUYMEACOFFEE_ENABLE', true),
+    // Days without any event, while subscriptions are active, before health warns that the webhook may be disabled.
+    'silent_days' => (int) env('AFINABUYMEACOFFEE_SILENT_DAYS', 35),
 ];
