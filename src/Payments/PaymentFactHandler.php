@@ -222,7 +222,8 @@ final class PaymentFactHandler implements BuymeacoffeeEventHandler
             'providerRef' => $receipt,
             'environment' => $environment,
             'allocations' => [], // a payment on Buy Me a Coffee pays no shop order
-            'fees' => isset($context['fee_amount_minor'])
+            // A refund's `fees` are fees of the refund itself; its `application_fee` is the capture's, already reported there.
+            'fees' => $kind === self::CAPTURED && isset($context['fee_amount_minor'])
                 ? [new PaymentFee(new Money($context['fee_amount_minor'], $money->currency), PaymentFee::PLATFORM)] : [],
             'factId' => $result->factId,
             'extras' => array_filter([

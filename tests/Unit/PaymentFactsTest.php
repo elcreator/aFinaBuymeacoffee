@@ -230,6 +230,8 @@ it('publishes a refund with the kind of its capture and a reference to it by fac
     expect(($this->events)()->last()->event_type)->toBe('PaymentRefunded')
         ->and(PaymentContract::errors('PaymentRefunded', $payload))->toBe([])
         ->and($payload['ledger_kind'])->toBe('final')
+        ->and($payload['fees'])->toBe([])
+        ->and(json_decode(($this->facts)('refunded')->first()->context, true)['fee_amount_minor'])->toBe(75)
         ->and($payload['provider_ref'])->toBe('donation:98765:refunded')
         ->and($payload['fact_id'])->toBe(($this->facts)('refunded')->first()->fact_id)
         ->and($payload['refund_of'])->toBe(['fact_id' => $original->fact_id, 'provider_ref' => 'donation:98765:captured'])

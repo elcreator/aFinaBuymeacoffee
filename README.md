@@ -17,7 +17,7 @@ source's payments.
 | `ledger_kind` | `final`, for the refund too (the kind of its capture). |
 | `environment` | `live`. Events from the dashboard's test button are recorded as test facts and never published. |
 | `allocations` | Always empty: the money pays no shop order. |
-| `fees` | Buy Me a Coffee's `application_fee` as one `platform` fee, only when the payment is in USD and the fee is readable and not above the amount; otherwise empty, because the fee currency is not stated for other currencies. |
+| `fees` | `PaymentCaptured`: Buy Me a Coffee's `application_fee` as one `platform` fee, only when the payment is in USD and the fee is readable and not above the amount; otherwise empty, because the fee currency is not stated for other currencies. `PaymentRefunded`: always empty, since Buy Me a Coffee reports no fee for the refund itself. |
 | `fact_id` | The canonical fact of this money movement. |
 | `refund_of` | `PaymentRefunded` only: `provider_ref` of the capture, and its `fact_id` when the capture was recorded first. |
 | `extras` | `family` (`donation`, `extra_purchase`, `commission_order` or `wishlist_payment`), the opaque `supporter_id` when sent, and for an extra purchase `items`: a list of `{id, quantity}`. |
