@@ -2,6 +2,13 @@
 
 Buy Me a Coffee support and membership notifications for Evolution CMS, built on the aFina integration kernel.
 
+## Requirements
+
+aFina with the payment event contract (`Events\Payments\PaymentEvents`) and the fact queries (`Facts\FactQueries`).
+With an older aFina the package registers no webhook handler: the kernel refuses deliveries with 404 (Buy Me a Coffee
+retries them for a few hours), the log gets one error naming the missing classes, and the connection health reports
+aFina as too old. The button snippet keeps working.
+
 ## Events for consumers
 
 Each one-time payment (donation, extra purchase, commission order, wishlist payment) becomes a canonical fact and a

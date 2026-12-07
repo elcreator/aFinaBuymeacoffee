@@ -17,6 +17,7 @@ use Elcreator\aFinaBuymeacoffee\Webhooks\CompositeEventHandler;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeWebhookVerifier;
 use Elcreator\aFinaBuymeacoffee\Widget\ButtonRenderer;
 use EvolutionCMS\ServiceProvider;
+use Psr\Log\LoggerInterface;
 
 /**
  * Registers the Buy Me a Coffee connector with the aFina kernel. The package
@@ -32,10 +33,13 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(dirname(__DIR__) . '/config/aFinaBuymeacoffee.php', 'cms.settings.' . self::NAME);
 
+        $this->app->singletonIf(KernelSupport::class, static fn () => new KernelSupport());
+
         $this->app->singleton(BuymeacoffeeConnector::class, fn ($app) => new BuymeacoffeeConnector(
             $app->make(ConnectionRepository::class),
             static fn (): string => (string) evo()->getConfig('site_url', ''),
             new SubscriptionHealth((int) config('cms.settings.' . self::NAME . '.silent_days', SubscriptionHealth::DEFAULT_SILENT_DAYS)),
+            $app->make(KernelSupport::class),
         ));
 
         // The manifest is trusted code, registered once whenever the kernel registry appears.
@@ -51,18 +55,35 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
             $this->app->afterResolving(ConnectorRegistry::class, $register);
         }
 
-        $webhooks = fn (WebhookRegistry $registry) => $registry->register(
-            BuymeacoffeeConnector::ID,
-            new BuymeacoffeeWebhookVerifier($this->app->make(ConnectionRepository::class)),
-            new BuymeacoffeeWebhookProcessor(new CompositeEventHandler([
-                new SubscriptionStateHandler($this->app->make(EventPublisher::class)),
-                new PaymentFactHandler(
-                    $this->app->make(CanonicalFactRegistry::class),
-                    $this->app->make(EventPublisher::class),
-                    $this->app->make(FactQueries::class),
-                ),
-            ])),
-        );
+        $webhooks = function (WebhookRegistry $registry): void {
+            $missing = $this->app->make(KernelSupport::class)->missing();
+
+            // Without a registered verifier the kernel answers 404, which Buy Me a Coffee retries.
+            if ($missing !== []) {
+                try {
+                    $logger = $this->app->bound(LoggerInterface::class) ? $this->app->make(LoggerInterface::class) : null;
+                    $logger?->error('aFinaBuymeacoffee: Buy Me a Coffee webhooks are refused because the installed aFina is too old (missing '
+                        . implode(', ', $missing) . '). Update to ' . KernelSupport::MINIMUM . '.');
+                } catch (\Throwable) {
+                    // A broken logger must not break the kernel's webhook registry for other providers.
+                }
+
+                return;
+            }
+
+            $registry->register(
+                BuymeacoffeeConnector::ID,
+                new BuymeacoffeeWebhookVerifier($this->app->make(ConnectionRepository::class)),
+                new BuymeacoffeeWebhookProcessor(new CompositeEventHandler([
+                    new SubscriptionStateHandler($this->app->make(EventPublisher::class)),
+                    new PaymentFactHandler(
+                        $this->app->make(CanonicalFactRegistry::class),
+                        $this->app->make(EventPublisher::class),
+                        $this->app->make(FactQueries::class),
+                    ),
+                ])),
+            );
+        };
 
         if ($this->app->resolved(WebhookRegistry::class)) {
             $webhooks($this->app->make(WebhookRegistry::class));

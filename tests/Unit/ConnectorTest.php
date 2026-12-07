@@ -194,3 +194,19 @@ it('exposes English messages, every used key exists and no commerce wording appe
         expect($text . ' ' . $key)->not->toMatch('/\b(sale|sales|sell|selling|order|orders|invoice|invoices)\b/i');
     }
 });
+
+it('reports an aFina too old for the package as an unhealthy connection', function () {
+    $repo = bmcRepository();
+    $old = new \Elcreator\aFinaBuymeacoffee\KernelSupport(static fn (string $class) => false);
+    $connector = new BuymeacoffeeConnector($repo, fn () => 'https://site.example.test', null, $old);
+    $connection = bmcConnection($repo);
+    $health = $connector->health($connection);
+    $check = array_values(array_filter($health['checks'], static fn (array $c) => $c['name'] === 'aFinaBuymeacoffee::global.health_kernel'));
+
+    expect($health['ok'])->toBeFalse()
+        ->and($check)->toHaveCount(1)
+        ->and($check[0]['ok'])->toBeFalse()
+        ->and($check[0]['message'])->toBe('aFinaBuymeacoffee::global.health_kernel_too_old')
+        ->and((new BuymeacoffeeConnector($repo, fn () => 'https://site.example.test'))->health($connection)['ok'])->toBeTrue()
+        ->and((new \Elcreator\aFinaBuymeacoffee\KernelSupport())->missing())->toBe([]);
+});
