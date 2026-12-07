@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Keeps membership and recurring donation state as an entitlement, never as money: Buy Me a Coffee
  * sends no payment event for a renewal. Events are applied by envelope `created`, so a late older
- * event never overwrites a newer state. Only ids, level, status and dates are stored, no supporter data.
+ * event never overwrites a newer state; a same-second conflict that cannot be ordered keeps the state
+ * stored first. Only ids, level, status and dates are stored, no supporter data.
  */
 final class SubscriptionStateHandler implements BuymeacoffeeEventHandler
 {
@@ -103,10 +104,14 @@ final class SubscriptionStateHandler implements BuymeacoffeeEventHandler
                 $changed = $changed || $old !== $value;
             }
 
-            // Same-second events: the further lifecycle state wins; at the same status a changed state
-            // is taken as newer (the receipt key keeps such deliveries apart), a lower status never is.
+            // Same-second events: the further lifecycle state wins, a lower status never does. At the same
+            // status Buy Me a Coffee gives no order (event_id is per delivery attempt), so only a later
+            // period end counts as newer (periods only move forward, an inference, not documented);
+            // any other conflict keeps the stored state and publishes nothing.
             $rank = self::RANK[$next['status']] <=> self::RANK[$row->status];
-            $newer = $created > $stored || ($created === $stored && ($rank > 0 || ($rank === 0 && $changed)));
+            $storedEnd = $row->current_period_end === null ? null : (int) $row->current_period_end;
+            $laterPeriod = $next['current_period_end'] !== null && $storedEnd !== null && $next['current_period_end'] > $storedEnd;
+            $newer = $created > $stored || ($created === $stored && ($rank > 0 || ($rank === 0 && $changed && $laterPeriod)));
 
             if (!$newer) {
                 return;

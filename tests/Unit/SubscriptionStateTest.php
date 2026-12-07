@@ -189,7 +189,7 @@ it('rethrows a second unique violation and never retries other database errors',
     'other error, not retried' => ['value too long for column', 1],
 ]);
 
-it('takes a changed state at the same created and status as newer, through the real intake', function () {
+it('keeps the first stored state for a same-second change it cannot order, through the real intake', function () {
     $repo = bmcRepository();
     $connection = bmcConnection($repo, account: 'state-page');
     $registry = new WebhookRegistry();
@@ -212,8 +212,33 @@ it('takes a changed state at the same created and status as newer, through the r
         ->and($eight->body)->toBe(['status' => 'accepted'])
         ->and($retry->body)->toBe(['status' => 'duplicate'])
         ->and(DB::table('afina_webhook_receipts')->where('connection_id', $connection->id())->pluck('state')->all())->toBe(['processed', 'processed'])
-        ->and($row->level_id)->toBe('8')
-        ->and((int) $row->revision)->toBe(2);
+        ->and($row->level_id)->toBe('7')
+        ->and((int) $row->revision)->toBe(1)
+        ->and(($this->published)()->map(fn ($e) => json_decode($e->payload, true)['level_id'])->all())->toBe(['7']);
+});
+
+it('ignores a delayed same-second change at the same status and announces nothing for it', function () {
+    ($this->feed)(bmcSubEvent('membership.updated', 100, ['membership_level_id' => 8]));
+    ($this->feed)(bmcSubEvent('membership.updated', 100, ['membership_level_id' => 7]));
+
+    $row = ($this->rows)()->first();
+
+    expect($row->level_id)->toBe('8')
+        ->and((int) $row->revision)->toBe(1)
+        ->and(($this->published)()->map(fn ($e) => json_decode($e->payload, true)['level_id'])->all())->toBe(['8']);
+});
+
+it('takes a later period end at the same created and status as newer, and never an earlier one', function () {
+    ($this->feed)(bmcSubEvent('membership.updated', 100));
+    ($this->feed)(bmcSubEvent('membership.updated', 100, ['current_period_end' => 1_802_592_000, 'membership_level_id' => 8]));
+    ($this->feed)(bmcSubEvent('membership.updated', 100, ['current_period_end' => 1_800_000_000, 'membership_level_id' => 9]));
+
+    $row = ($this->rows)()->first();
+
+    expect($row->level_id)->toBe('8')
+        ->and((int) $row->current_period_end)->toBe(1_802_592_000)
+        ->and((int) $row->revision)->toBe(2)
+        ->and(($this->published)()->map(fn ($e) => json_decode($e->payload, true)['level_id'])->all())->toBe(['7', '8']);
 });
 
 it('keeps a lower status losing at the same created even when other fields changed', function () {
