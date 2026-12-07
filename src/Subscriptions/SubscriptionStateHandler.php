@@ -9,12 +9,14 @@ use Elcreator\aFina\Events\Timestamp;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeEvent;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeEventHandler;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Keeps membership and recurring donation state as an entitlement, never as money: Buy Me a Coffee
  * sends no payment event for a renewal. Events are applied by envelope `created`, so a late older
- * event never overwrites a newer state. Only ids, level, status and dates are stored, no supporter data.
+ * event never overwrites a newer state; a same-second conflict that cannot be ordered keeps the state
+ * stored first. Only ids, level, status and dates are stored, no supporter data.
  */
 final class SubscriptionStateHandler implements BuymeacoffeeEventHandler
 {
@@ -68,7 +70,7 @@ final class SubscriptionStateHandler implements BuymeacoffeeEventHandler
         }
     }
 
-    private function apply(Connection $connection, BuymeacoffeeEvent $event, string $environment): void
+    private function apply(Connection $connection, BuymeacoffeeEvent $event, string $environment, bool $retried = false): void
     {
         $created = $event->created ?? 0;
         $next = self::parseState($event);
@@ -83,23 +85,18 @@ final class SubscriptionStateHandler implements BuymeacoffeeEventHandler
                 DB::table(self::TABLE)->insert($key + $next + [
                     'last_created' => $created, 'revision' => $revision, 'created_at' => now(), 'updated_at' => now(),
                 ]);
-            } catch (QueryException) {
+            } catch (UniqueConstraintViolationException $e) {
+                if ($retried) {
+                    throw $e;
+                }
+
                 // Lost an insert race: the winner's row is there now, so apply on top of it.
-                $this->apply($connection, $event, $environment);
+                $this->apply($connection, $event, $environment, true);
 
                 return;
             }
         } else {
             $stored = (int) $row->last_created;
-            // Same-second events: the further lifecycle state wins, so delivery order cannot matter.
-            $newer = $created > $stored
-                || ($created === $stored && self::RANK[$next['status']] > self::RANK[$row->status]);
-
-            if (!$newer) {
-                return;
-            }
-
-            $previous = $row->status;
             $changed = false;
 
             foreach ($next as $column => $value) {
@@ -107,6 +104,20 @@ final class SubscriptionStateHandler implements BuymeacoffeeEventHandler
                 $changed = $changed || $old !== $value;
             }
 
+            // Same-second events: the further lifecycle state wins, a lower status never does. At the same
+            // status Buy Me a Coffee gives no order (event_id is per delivery attempt), so only a later
+            // period end counts as newer (periods only move forward, an inference, not documented);
+            // any other conflict keeps the stored state and publishes nothing.
+            $rank = self::RANK[$next['status']] <=> self::RANK[$row->status];
+            $storedEnd = $row->current_period_end === null ? null : (int) $row->current_period_end;
+            $laterPeriod = $next['current_period_end'] !== null && $storedEnd !== null && $next['current_period_end'] > $storedEnd;
+            $newer = $created > $stored || ($created === $stored && ($rank > 0 || ($rank === 0 && $changed && $laterPeriod)));
+
+            if (!$newer) {
+                return;
+            }
+
+            $previous = $row->status;
             $revision = (int) $row->revision + ($changed ? 1 : 0);
             DB::table(self::TABLE)->where($key)->update($next + ['last_created' => $created, 'revision' => $revision, 'updated_at' => now()]);
 
@@ -159,15 +170,23 @@ final class SubscriptionStateHandler implements BuymeacoffeeEventHandler
     /** @return array{kind: string, status: string, level_id: ?string, level_name: ?string, duration_type: ?string, current_period_end: ?int} */
     public static function parseState(BuymeacoffeeEvent $event): array
     {
-        $data = $event->data;
-        $membership = str_starts_with($event->type, 'membership.');
+        return self::state($event->type, $event->data);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array{kind: string, status: string, level_id: ?string, level_name: ?string, duration_type: ?string, current_period_end: ?int}
+     */
+    public static function state(string $type, array $data): array
+    {
+        $membership = str_starts_with($type, 'membership.');
         $status = is_string($data['status'] ?? null) ? strtolower($data['status']) : '';
         $status = $status === 'cancelled' ? 'canceled' : $status;
 
         if (!isset(self::RANK[$status])) {
             $status = match (true) {
-                self::flag($data['canceled'] ?? null) || str_ends_with($event->type, '.cancelled') => 'canceled',
-                self::flag($data['paused'] ?? null) || str_ends_with($event->type, '.paused') => 'paused',
+                self::flag($data['canceled'] ?? null) || str_ends_with($type, '.cancelled') => 'canceled',
+                self::flag($data['paused'] ?? null) || str_ends_with($type, '.paused') => 'paused',
                 default => 'active',
             };
         }

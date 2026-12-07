@@ -3,6 +3,7 @@
 namespace Elcreator\aFinaBuymeacoffee\Webhooks;
 
 use Elcreator\aFinaBuymeacoffee\Payments\RawNumbers;
+use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionStateHandler;
 
 /**
  * A tolerantly parsed webhook envelope. Parsing never throws: a signed body that does not fit is
@@ -10,6 +11,9 @@ use Elcreator\aFinaBuymeacoffee\Payments\RawNumbers;
  */
 final readonly class BuymeacoffeeEvent
 {
+    /** Longest object id the subscription state table and the receipt key can hold. */
+    public const MAX_OBJECT_ID = 64;
+
     public const TYPES = [
         'donation.created', 'donation.refunded',
         'extra_purchase.created', 'extra_purchase.updated', 'extra_purchase.refunded',
@@ -63,14 +67,24 @@ final readonly class BuymeacoffeeEvent
             !in_array($type, self::TYPES, true) => 'unknown_type',
             $live === null => 'missing_live_mode',
             $id === null => 'missing_object_id',
+            strlen($id) > self::MAX_OBJECT_ID => 'object_id_too_long',
             default => null,
         };
 
         $created = $int($json['created'] ?? null);
+        $key = null;
+
         // event_id and attempt are per delivery attempt, so only the object itself identifies a retry.
-        // State changes repeat on one object, so they also carry `created`, which a retry keeps.
-        $key = $id === null || $type === '' ? null : $type . '|' . $id . '|' . $status
-            . (self::isStateChange($type) ? '|' . $created : '');
+        // State changes repeat on one object, so they also carry `created`, which a retry keeps, and a
+        // subscription change a hash of its parsed state, so two changes within one second stay apart.
+        // An over-long id gets no natural key: the receipt falls back to the body hash.
+        if ($id !== null && $type !== '' && strlen($id) <= self::MAX_OBJECT_ID) {
+            $key = $type . '|' . $id . '|' . $status . (self::isStateChange($type) ? '|' . $created : '');
+
+            if (SubscriptionStateHandler::isSubscriptionType($type)) {
+                $key .= '|' . substr(hash('sha256', (string) json_encode(SubscriptionStateHandler::state($type, $data), JSON_INVALID_UTF8_SUBSTITUTE)), 0, 12);
+            }
+        }
 
         return new self($type, $live, $int($json['event_id'] ?? null), $int($json['attempt'] ?? null), $created, $data, $key, $problem,
             RawNumbers::dataLiterals($rawBody, ['amount', 'application_fee']));

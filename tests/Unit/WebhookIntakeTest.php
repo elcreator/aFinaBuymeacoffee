@@ -141,8 +141,10 @@ it('derives the same key from a subscription state event regardless of delivery 
         'data' => ['id' => 'sub-31', 'status' => 'active', 'membership_level_name' => 'Gold']];
     $retry = array_replace($event, ['event_id' => 8, 'attempt' => 3]);
 
-    expect(BuymeacoffeeEvent::parse(json_encode($event))->dedupKey)->toBe('membership.started|sub-31|active|1719825600')
-        ->and(BuymeacoffeeEvent::parse(json_encode($retry))->dedupKey)->toBe('membership.started|sub-31|active|1719825600')
+    $key = BuymeacoffeeEvent::parse(json_encode($event))->dedupKey;
+
+    expect($key)->toMatch('/^membership\.started\|sub-31\|active\|1719825600\|[0-9a-f]{12}$/')
+        ->and(BuymeacoffeeEvent::parse(json_encode($retry))->dedupKey)->toBe($key)
         ->and(BuymeacoffeeEvent::parse(json_encode(bmcFixture(['type' => 'extra_purchase.updated', 'created' => 55])))->dedupKey)
         ->toBe('extra_purchase.updated|98765|succeeded|55')
         ->and(BuymeacoffeeEvent::parse(json_encode(bmcFixture(['created' => 55])))->dedupKey)->toBe('donation.created|98765|succeeded');
@@ -169,6 +171,7 @@ it('answers 2xx and quarantines a signed but unknown or unparseable event', func
     $cases = [
         'unknown_type' => bmcFixture(['type' => 'gift.created']),
         'missing_object_id' => bmcFixture(['data' => ['id' => null]]),
+        'object_id_too_long' => bmcFixture(['data' => ['id' => str_repeat('a', 65)]]),
         'malformed_body' => '{not json',
         'missing_live_mode' => array_diff_key(bmcFixture(), ['live_mode' => 1]),
     ];
@@ -182,6 +185,30 @@ it('answers 2xx and quarantines a signed but unknown or unparseable event', func
     expect($rows->pluck('state')->unique()->all())->toBe(['quarantined'])
         ->and($rows->pluck('reason')->all())->toBe(array_keys($cases))
         ->and($this->handled)->toBe([]);
+});
+
+it('quarantines an object id longer than 64 characters without a natural key, and accepts 64', function () {
+    $long = BuymeacoffeeEvent::parse(json_encode(bmcFixture(['type' => 'membership.started', 'data' => ['id' => str_repeat('a', 65)]])));
+    $fits = bmcFixture(['data' => ['id' => str_repeat('b', 64)]]);
+
+    expect($long->problem)->toBe('object_id_too_long')
+        ->and($long->dedupKey)->toBeNull()
+        ->and(($this->send)(bmcRequest($fits))->body)->toBe(['status' => 'accepted'])
+        ->and($this->handled)->toBe([['donation.created', 'donation.created|' . str_repeat('b', 64) . '|succeeded', 'live']]);
+});
+
+it('keeps two state changes of one second apart when the parsed state differs, and ignores raw noise', function () {
+    $update = fn (array $data) => BuymeacoffeeEvent::parse(json_encode(['event_id' => 1, 'type' => 'membership.updated', 'live_mode' => true,
+        'created' => 1719825600, 'data' => $data + ['id' => 'sub-31', 'status' => 'active', 'membership_level_id' => 7, 'current_period_end' => 1_800_000_000]]))->dedupKey;
+    $base = $update([]);
+
+    expect($update(['membership_level_id' => 8]))->not->toBe($base)
+        ->and($update(['current_period_end' => 1_800_086_400]))->not->toBe($base)
+        ->and($update(['duration_type' => 'year']))->not->toBe($base)
+        ->and($update(['membership_level_id' => '7']))->toBe($base)
+        ->and($update(['supporter_email' => 'alex@example.com', 'amount' => 9]))->toBe($base)
+        // A long name truncated mid-character still hashes by its content.
+        ->and($update(['membership_level_name' => str_repeat('é', 120) . 'A']))->not->toBe($update(['membership_level_name' => str_repeat('ü', 120) . 'A']));
 });
 
 it('tolerates extra and missing envelope fields', function () {
