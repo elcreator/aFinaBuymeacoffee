@@ -7,7 +7,16 @@ use Elcreator\aFina\Outbox\OutboxPublisher;
 use Elcreator\aFinaBuymeacoffee\Connection\BuymeacoffeeConnector;
 use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionHealth;
 use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionStateHandler;
+use Elcreator\aFina\Webhooks\ConnectorWebhookIntake;
+use Elcreator\aFina\Webhooks\SynchronousWebhookHandoff;
+use Elcreator\aFina\Webhooks\WebhookReceipts;
+use Elcreator\aFina\Webhooks\WebhookRegistry;
+use Elcreator\aFina\Webhooks\WebhookRequest;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeEvent;
+use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeWebhookProcessor;
+use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeWebhookVerifier;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 function bmcSubEvent(string $type, int $created, array $data = [], bool $live = true): BuymeacoffeeEvent
@@ -134,4 +143,85 @@ it('warns when subscriptions are active and the webhook went silent', function (
     ($this->feed)(bmcSubEvent('membership.cancelled', 200));
 
     expect($check($this->now + 400 * $day))->toBeNull(); // no active subscription left
+});
+
+it('applies on top of the row that won a concurrent insert, retrying only once', function () {
+    $raced = false;
+    // The competing delivery commits its row right before our insert runs.
+    DB::connection()->beforeExecuting(function (string $sql) use (&$raced) {
+        if (!$raced && str_starts_with(strtolower($sql), 'insert into "afina_bmc_subscriptions"')) {
+            $raced = true;
+            DB::connection()->getPdo()->exec("insert into afina_bmc_subscriptions (connection_id, environment, subscription_id, kind, status, last_created, revision)
+                values ('{$this->connection->id()}', 'live', '501', 'membership', 'active', 100, 1)");
+        }
+    });
+
+    ($this->feed)(bmcSubEvent('membership.cancelled', 200));
+
+    $row = ($this->rows)()->first();
+
+    expect($raced)->toBeTrue()
+        ->and(($this->rows)())->toHaveCount(1)
+        ->and($row->status)->toBe('canceled')
+        ->and((int) $row->revision)->toBe(2);
+});
+
+it('rethrows a second unique violation and never retries other database errors', function (string $message, int $attempts) {
+    $inserts = 0;
+    DB::connection()->beforeExecuting(function (string $sql) use (&$inserts) {
+        $inserts += str_starts_with(strtolower($sql), 'insert into "afina_bmc_subscriptions"') ? 1 : 0;
+    });
+    DB::statement("create trigger bmc_fail before insert on afina_bmc_subscriptions begin select raise(abort, '{$message}'); end");
+    $thrown = null;
+
+    try {
+        ($this->feed)(bmcSubEvent('membership.started', 100));
+    } catch (QueryException $e) {
+        $thrown = $e;
+    }
+
+    expect($thrown)->toBeInstanceOf(QueryException::class)
+        ->and($thrown instanceof UniqueConstraintViolationException)->toBe($attempts === 2)
+        ->and($inserts)->toBe($attempts)
+        ->and(($this->rows)())->toHaveCount(0);
+})->with([
+    'unique, retried once' => ['UNIQUE constraint failed: afina_bmc_subscriptions.subscription_id', 2],
+    'other error, not retried' => ['value too long for column', 1],
+]);
+
+it('takes a changed state at the same created and status as newer, through the real intake', function () {
+    $repo = bmcRepository();
+    $connection = bmcConnection($repo, account: 'state-page');
+    $registry = new WebhookRegistry();
+    $registry->register('buymeacoffee', new BuymeacoffeeWebhookVerifier($repo), new BuymeacoffeeWebhookProcessor($this->handler));
+    $receipts = new WebhookReceipts();
+    $intake = new ConnectorWebhookIntake($repo, $registry, $receipts, new SynchronousWebhookHandoff($registry, $receipts));
+    $send = function (int $level, int $eventId) use ($intake, $connection) {
+        $body = json_encode(['event_id' => $eventId, 'type' => 'membership.updated', 'live_mode' => true, 'created' => 1719825600, 'attempt' => 1,
+            'data' => ['id' => 'sub-31', 'status' => 'active', 'membership_level_id' => $level, 'membership_level_name' => 'Level ' . $level]]);
+
+        return $intake->handle($connection->publicId(), new WebhookRequest($body, ['x-signature-sha256' => hash_hmac('sha256', $body, BMC_TEST_SECRET)]));
+    };
+
+    $seven = $send(7, 1);
+    $eight = $send(8, 2);
+    $retry = $send(7, 3);
+    $row = DB::table('afina_bmc_subscriptions')->where('connection_id', $connection->id())->first();
+
+    expect($seven->body)->toBe(['status' => 'accepted'])
+        ->and($eight->body)->toBe(['status' => 'accepted'])
+        ->and($retry->body)->toBe(['status' => 'duplicate'])
+        ->and(DB::table('afina_webhook_receipts')->where('connection_id', $connection->id())->pluck('state')->all())->toBe(['processed', 'processed'])
+        ->and($row->level_id)->toBe('8')
+        ->and((int) $row->revision)->toBe(2);
+});
+
+it('keeps a lower status losing at the same created even when other fields changed', function () {
+    ($this->feed)(bmcSubEvent('membership.paused', 100));
+    ($this->feed)(bmcSubEvent('membership.updated', 100, ['membership_level_id' => 8]));
+
+    $row = ($this->rows)()->first();
+
+    expect($row->status)->toBe('paused')
+        ->and($row->level_id)->toBe('7');
 });

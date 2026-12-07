@@ -63,6 +63,14 @@ it('references the widget URL only inside the click and consent loader', functio
         ->and(substr_count($script, 'load('))->toBe(3);
 });
 
+it('stops intercepting clicks once the widget is loaded, so the link opens the page again', function () {
+    $script = bmcLoaderScript(bmcButton());
+
+    expect($script)->toContain("closest('a.bmc-button');if(a&&!window.bmcLoaded){e.preventDefault();load(a);}")
+        ->and($script)->not->toContain('if(a){e.preventDefault()')
+        ->and(substr_count($script, 'preventDefault'))->toBe(1);
+});
+
 it('accepts only valid slugs and escapes the rest away', function (mixed $slug) {
     expect(ButtonRenderer::slug($slug))->toBeNull()
         ->and(bmcButton(['slug' => $slug]))->toBe('');

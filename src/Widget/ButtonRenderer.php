@@ -82,7 +82,8 @@ final class ButtonRenderer
             . "s.onerror=function(){window.bmcLoaded=0;window.open(a.href,'_blank','noopener');};"
             . "document.head.appendChild(s);}"
             . "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a.bmc-button');"
-            . "if(a){e.preventDefault();load(a);}});"
+            // Once the widget is loaded the link is left alone, so it still opens the page.
+            . "if(a&&!window.bmcLoaded){e.preventDefault();load(a);}});"
             . "document.addEventListener('bmc:consent',function(){var a=document.querySelector('a.bmc-button');if(a){load(a);}});"
             . "})();";
     }
