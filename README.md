@@ -31,8 +31,10 @@ php artisan migrate
    `https://<your site>/afina/webhooks/<public id of the connection>` (the connection check reports it as
    `webhook_url`).
 3. Copy the signing secret from that webhook page into the connection's *Signing secret* with *Edit*.
-4. To check the setup, point the test button at a `test` connection: its event is recorded as a test fact and never
-   published.
+4. To try the flow, add a second connection with environment `test`. It has its own webhook address and needs its own
+   signing secret. Point the dashboard's test button at that address: the event is recorded as a test fact and never
+   published. A test that succeeds there does not prove the live connection is set up; the live connection is
+   confirmed by its first real event.
 
 ## Events for consumers
 
