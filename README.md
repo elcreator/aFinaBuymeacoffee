@@ -9,6 +9,31 @@ With an older aFina the package registers no webhook handler: the kernel refuses
 retries them for a few hours), the log gets one error naming the missing classes, and the connection health reports
 aFina as too old. The button snippet keeps working.
 
+The package itself needs PHP 8.3+ with `ext-json` and Evolution CMS 3.5.9+.
+
+## Install
+
+aFinaBuymeacoffee is a Composer package that you install into an Evolution CMS core next to aFina. Its service
+provider registers itself through Laravel package discovery. Run the migrations for its tables:
+
+```sh
+cd core
+composer require elcreator/afinabuymeacoffee
+php artisan migrate
+```
+
+## Quick start
+
+1. In the EVO manager, open Modules > aFina > Connections > *Add connection* and pick Buy Me a Coffee
+   (environment `live`). Leave the signing secret empty for now: the connection stays `pending_auth` until step 3.
+   A live connection refuses the dashboard's test button; a `test` connection accepts only that button.
+2. Paste the connection's webhook address into your Buy Me a Coffee dashboard under Integrations, Webhooks:
+   `https://<your site>/afina/webhooks/<public id of the connection>` (the connection check reports it as
+   `webhook_url`).
+3. Copy the signing secret from that webhook page into the connection's *Signing secret* with *Edit*.
+4. To check the setup, point the test button at a `test` connection: its event is recorded as a test fact and never
+   published.
+
 ## Events for consumers
 
 Each one-time payment (donation, extra purchase, commission order, wishlist payment) becomes a canonical fact and a
@@ -68,3 +93,7 @@ style-src   'unsafe-inline'
 ```
 
 The widget is third-party code and may change; check your browser console for further violations and allow only what it reports.
+
+## License
+
+GPL-3.0-or-later.
