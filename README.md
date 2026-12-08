@@ -35,7 +35,8 @@ payment event (Buy Me a Coffee sends none for a renewal): their state changes co
 `current_period_end` and a `revision`, live only as well.
 
 The package keeps its own state in `bmc_subscriptions` and `bmc_activity` (named `afina_bmc_*` before; a migration
-renames them with their rows).
+renames them with their rows). If a table exists under both names, the empty one is dropped; if both hold rows, the
+migration stops without changing anything and names both tables, so you can keep the right rows and run it again.
 
 ## Button snippet
 

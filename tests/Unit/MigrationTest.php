@@ -80,19 +80,45 @@ it('never brings the old tables back when the create migration runs again', func
     expect(($this->tables)())->toBe(['afina_bmc_activity', 'afina_bmc_subscriptions']);
 });
 
-it('drops and merges nothing when both names exist', function () {
-    ($this->rename)()->down();
-    bmcSeedState('afina_bmc_subscriptions', 'afina_bmc_activity');
-    Schema::create('bmc_activity', function ($table) {
+function bmcEmptyActivity(string $name): void
+{
+    Schema::create($name, function ($table) {
         $table->char('connection_id', 36);
         $table->string('environment', 32);
         $table->unsignedBigInteger('last_event_at');
     });
+}
+
+it('replaces an empty new table with the old one and its rows', function () {
+    ($this->rename)()->down();
+    bmcSeedState('afina_bmc_subscriptions', 'afina_bmc_activity');
+    bmcEmptyActivity('bmc_activity');
 
     ($this->rename)()->up();
 
-    expect(($this->tables)())->toBe(['afina_bmc_activity', 'bmc_activity', 'bmc_subscriptions'])
-        ->and(DB::table('afina_bmc_activity')->count())->toBe(1)
-        ->and(DB::table('bmc_activity')->count())->toBe(0)
+    expect(($this->tables)())->toBe(['bmc_activity', 'bmc_subscriptions'])
+        ->and(DB::table('bmc_activity')->value('last_event_at'))->toBe(1719825700)
         ->and(DB::table('bmc_subscriptions')->count())->toBe(1);
+});
+
+it('drops an empty old table left beside a new one with rows', function () {
+    bmcSeedState('bmc_subscriptions', 'bmc_activity');
+    bmcEmptyActivity('afina_bmc_activity');
+
+    ($this->rename)()->up();
+
+    expect(($this->tables)())->toBe(['bmc_activity', 'bmc_subscriptions'])
+        ->and(DB::table('bmc_activity')->count())->toBe(1);
+});
+
+it('stops before changing anything when both names hold rows, naming both tables', function () {
+    ($this->rename)()->down();
+    bmcSeedState('afina_bmc_subscriptions', 'afina_bmc_activity');
+    bmcEmptyActivity('bmc_activity');
+    DB::table('bmc_activity')->insert(['connection_id' => 'c-2', 'environment' => 'live', 'last_event_at' => 1]);
+
+    expect(fn () => ($this->rename)()->up())->toThrow(RuntimeException::class, 'afina_bmc_activity and bmc_activity')
+        ->and(($this->tables)())->toBe(['afina_bmc_activity', 'afina_bmc_subscriptions', 'bmc_activity'])
+        ->and(DB::table('afina_bmc_activity')->count())->toBe(1)
+        ->and(DB::table('bmc_activity')->value('connection_id'))->toBe('c-2');
 });
