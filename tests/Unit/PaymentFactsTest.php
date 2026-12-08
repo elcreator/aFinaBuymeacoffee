@@ -1,7 +1,9 @@
 <?php
 
+use Elcreator\aFina\Events\Payments\PaymentContract;
 use Elcreator\aFina\Events\SubscriptionRegistry;
 use Elcreator\aFina\Facts\DatabaseFactRegistry;
+use Elcreator\aFina\Facts\FactQueries;
 use Elcreator\aFina\Outbox\OutboxPublisher;
 use Elcreator\aFina\Webhooks\UnprocessableWebhookException;
 use Elcreator\aFinaBuymeacoffee\Payments\PaymentFactHandler;
@@ -33,10 +35,11 @@ function bmcPay(string $type = 'donation.created', string $amount = '15.0', stri
 beforeEach(function () {
     $this->app = bmcBoot();
     $this->connection = bmcConnection(bmcRepository());
-    $this->handler = new PaymentFactHandler(new DatabaseFactRegistry(), new OutboxPublisher(new SubscriptionRegistry(), 'eu'), fn () => 1_800_000_000);
+    $this->handler = new PaymentFactHandler(new DatabaseFactRegistry(), new OutboxPublisher(new SubscriptionRegistry(), 'eu'), new FactQueries(), fn () => 1_800_000_000);
     $this->feed = fn (BuymeacoffeeEvent $e, string $env = 'live') => $this->handler->handle($this->connection, $e, $env);
     $this->facts = fn (string $kind = 'captured') => DB::table('afina_facts')->where('kind', $kind)->get();
     $this->events = fn () => DB::table('afina_events')->orderBy('stream_seq')->get();
+    $this->payload = fn (int $index = 0) => json_decode(($this->events)()->get($index)->payload, true);
 });
 
 it('records 15.0 USD as 1500 minor units with the fee and one canonical event', function () {
@@ -103,7 +106,7 @@ it('keeps a EUR event as a EUR fact with no conversion or fee', function () {
 
     expect(json_decode($fact->money, true))->toBe(['amount_minor' => 1250, 'currency' => 'EUR'])
         ->and(json_decode($fact->context, true))->not->toHaveKey('fee_amount_minor')
-        ->and(json_decode(($this->events)()->first()->payload ?? '{}', true))->not->toHaveKey('fee_amount_minor');
+        ->and(($this->payload)()['fees'])->toBe([]);
 });
 
 it('omits a fee that is larger than the amount or unreadable', function (string $fee) {
@@ -189,3 +192,99 @@ it('extracts raw number literals from the data object only', function () {
         ->and(RawNumbers::toDecimal('1.5E+1'))->toBe('15')
         ->and(RawNumbers::toDecimal('2e-1'))->toBe('0.2');
 });
+
+it('publishes a capture in the payment event contract v1', function () {
+    ($this->feed)(bmcPay());
+    $fact = ($this->facts)()->first();
+    $event = ($this->events)()->first();
+    $payload = ($this->payload)();
+
+    expect(PaymentContract::errors('PaymentCaptured', $payload))->toBe([])
+        ->and($event->schema_version)->toBe(PaymentContract::VERSION)
+        ->and($event->source)->toBe('buymeacoffee')
+        ->and($event->source_entity_type)->toBe('payment')
+        ->and($event->source_entity_id)->toBe('donation:98765:captured')
+        ->and($event->connection_id)->toBe($this->connection->id())
+        ->and($payload['amount_minor'])->toBe(1500)
+        ->and($payload['currency'])->toBe('USD')
+        ->and($payload['ledger_kind'])->toBe('final')
+        ->and($payload['provider'])->toBe('buymeacoffee')
+        ->and($payload['provider_ref'])->toBe('donation:98765:captured')
+        ->and($payload['environment'])->toBe('live')
+        ->and($payload['allocations'])->toBe([])
+        ->and($payload['fees'])->toBe([['amount_minor' => 75, 'currency' => 'USD', 'kind' => 'platform']])
+        ->and($payload['fact_id'])->toBe($fact->fact_id)
+        ->and($payload['extras'])->toBe(['family' => 'donation', 'supporter_id' => '42']);
+
+    foreach (['family', 'supporter_id', 'fee_amount_minor', 'refund_of_fact_id', 'refund_of_receipt'] as $legacy) {
+        expect($payload)->not->toHaveKey($legacy);
+    }
+});
+
+it('publishes a refund with the kind of its capture and a reference to it by fact and receipt', function () {
+    ($this->feed)(bmcPay());
+    $original = ($this->facts)()->first();
+    ($this->feed)(bmcPay('donation.refunded', data: ['refunded_at' => 1719829200]));
+    $payload = ($this->payload)(1);
+
+    expect(($this->events)()->last()->event_type)->toBe('PaymentRefunded')
+        ->and(PaymentContract::errors('PaymentRefunded', $payload))->toBe([])
+        ->and($payload['ledger_kind'])->toBe('final')
+        ->and($payload['fees'])->toBe([])
+        ->and(json_decode(($this->facts)('refunded')->first()->context, true)['fee_amount_minor'])->toBe(75)
+        ->and($payload['provider_ref'])->toBe('donation:98765:refunded')
+        ->and($payload['fact_id'])->toBe(($this->facts)('refunded')->first()->fact_id)
+        ->and($payload['refund_of'])->toBe(['fact_id' => $original->fact_id, 'provider_ref' => 'donation:98765:captured'])
+        ->and($payload['extras'])->toBe(['family' => 'donation', 'supporter_id' => '42'])
+        ->and($payload)->not->toHaveKey('refund_of_fact_id');
+});
+
+it('references the capture by receipt only when no accepted fact of it is found', function (?string $captureEnvironment) {
+    if ($captureEnvironment !== null) {
+        ($this->feed)(bmcPay(), $captureEnvironment);
+    }
+
+    ($this->feed)(bmcPay('donation.refunded', data: ['refunded_at' => 1719829200]));
+    $payload = ($this->payload)();
+
+    expect(PaymentContract::errors('PaymentRefunded', $payload))->toBe([])
+        ->and($payload['refund_of'])->toBe(['provider_ref' => 'donation:98765:captured'])
+        ->and(json_decode(($this->facts)('refunded')->first()->context, true))->not->toHaveKey('refund_of_fact_id');
+})->with([
+    'no capture' => [null],
+    'capture in the test environment' => ['test'],
+]);
+
+it('finds the captured fact through the kernel fact queries', function () {
+    ($this->feed)(bmcPay());
+    $stored = (new FactQueries())->find('buymeacoffee', 'demo-creator', 'live', 'captured', 'donation:98765:captured');
+
+    expect($stored?->factId)->toBe(($this->facts)()->first()->fact_id)
+        ->and((new FactQueries())->find('buymeacoffee', 'other-creator', 'live', 'captured', 'donation:98765:captured'))->toBeNull();
+});
+
+it('nests the extras of an extra purchase under items and allocates nothing', function () {
+    ($this->feed)(bmcPay('extra_purchase.created', data: ['extras' => [
+        ['id' => 7, 'title' => 'Secret title', 'quantity' => 2],
+        ['id' => 8, 'quantity' => 1],
+    ]]));
+    $payload = ($this->payload)();
+
+    expect(PaymentContract::errors('PaymentCaptured', $payload))->toBe([])
+        ->and($payload['allocations'])->toBe([])
+        ->and($payload['extras'])->toBe([
+            'family' => 'extra_purchase',
+            'items' => [['id' => '7', 'quantity' => '2'], ['id' => '8', 'quantity' => '1']],
+            'supporter_id' => '42',
+        ])
+        ->and(json_encode($payload))->not->toContain('Secret');
+});
+
+it('reports a zero fee and no fee at all as the contract wants them', function (string $fee, array $fees) {
+    ($this->feed)(bmcPay(fee: $fee));
+
+    expect(($this->payload)()['fees'])->toBe($fees);
+})->with([
+    'zero' => ['0', [['amount_minor' => 0, 'currency' => 'USD', 'kind' => 'platform']]],
+    'absent' => ['', []],
+]);

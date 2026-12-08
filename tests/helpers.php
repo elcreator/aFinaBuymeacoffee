@@ -47,9 +47,20 @@ function bmcBoot(): Container
         (require $file)->up();
     }
 
-    (require bmcPath('database/migrations/2026_12_07_000001_create_afina_buymeacoffee_tables.php'))->up();
+    foreach (bmcMigrations() as $file) {
+        (require $file)->up();
+    }
 
     return $container;
+}
+
+/** @return list<string> the package's own migrations, in run order */
+function bmcMigrations(): array
+{
+    $files = glob(bmcPath('database/migrations/*.php')) ?: [];
+    sort($files);
+
+    return $files;
 }
 
 function bmcRepository(): ConnectionRepository

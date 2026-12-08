@@ -8,6 +8,7 @@ use Elcreator\aFina\Connections\ConnectionRepository;
 use Elcreator\aFina\Connectors\ConnectorInterface;
 use Elcreator\aFina\Connectors\ConnectorManifest;
 use Elcreator\aFinaBuymeacoffee\aFinaBuymeacoffeeServiceProvider;
+use Elcreator\aFinaBuymeacoffee\KernelSupport;
 use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionHealth;
 
 /**
@@ -19,7 +20,7 @@ final class BuymeacoffeeConnector implements ConnectorInterface
     public const ID = 'buymeacoffee';
 
     /** @param \Closure(): string $siteUrl public base URL of the site */
-    public function __construct(private ConnectionRepository $connections, private \Closure $siteUrl, private ?SubscriptionHealth $subscriptions = null)
+    public function __construct(private ConnectionRepository $connections, private \Closure $siteUrl, private ?SubscriptionHealth $subscriptions = null, private ?KernelSupport $kernel = null)
     {
     }
 
@@ -72,6 +73,10 @@ final class BuymeacoffeeConnector implements ConnectorInterface
                 'message' => $connection->hasCredentials() ? null : 'aFinaBuymeacoffee::global.health_secret_missing'],
             ['name' => 'aFinaBuymeacoffee::global.health_status', 'ok' => $connection->status() === 'active', 'message' => null],
         ];
+
+        if ($this->kernel !== null && $this->kernel->missing() !== []) {
+            $checks[] = ['name' => 'aFinaBuymeacoffee::global.health_kernel', 'ok' => false, 'message' => 'aFinaBuymeacoffee::global.health_kernel_too_old'];
+        }
 
         if ($connection->environment() === 'test') {
             $checks[] = ['name' => 'aFinaBuymeacoffee::global.health_test_mode', 'ok' => true, 'message' => null];

@@ -5,20 +5,24 @@ namespace Elcreator\aFinaBuymeacoffee\Payments;
 use Elcreator\aFina\Connections\Connection;
 use Elcreator\aFina\Events\CurrencyTable;
 use Elcreator\aFina\Events\EventPublisher;
-use Elcreator\aFina\Events\IntegrationEvent;
 use Elcreator\aFina\Events\Money;
 use Elcreator\aFina\Events\MoneyException;
+use Elcreator\aFina\Events\Payments\PaymentEvents;
+use Elcreator\aFina\Events\Payments\PaymentFee;
+use Elcreator\aFina\Events\Payments\PaymentReference;
 use Elcreator\aFina\Events\Timestamp;
 use Elcreator\aFina\Facts\CanonicalFactRegistry;
 use Elcreator\aFina\Facts\CanonicalFactResult;
 use Elcreator\aFina\Facts\FactCandidate;
+use Elcreator\aFina\Facts\FactQueries;
 use Elcreator\aFina\Webhooks\UnprocessableWebhookException;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeEvent;
 use Elcreator\aFinaBuymeacoffee\Webhooks\BuymeacoffeeEventHandler;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Turns a payment event into a canonical fact and announces it. The fact is exactly what the event
+ * Turns a payment event into a canonical fact and announces it as a `PaymentCaptured` or
+ * `PaymentRefunded` of the kernel's payment event contract. The fact is exactly what the event
  * says: its own `currency`, never converted (with localized pricing the currency of the fee is not
  * stated, so the fee is only summarised where it cannot be mistaken). A refund is a separate fact
  * that points at the captured one. Only amount, currency, time, ids and the opaque supporter id are
@@ -32,6 +36,9 @@ final class PaymentFactHandler implements BuymeacoffeeEventHandler
     public const CAPTURED = 'captured';
     public const REFUNDED = 'refunded';
 
+    /** Every payment here is final money; a refund keeps the kind of its capture. */
+    public const LEDGER_KIND = 'final';
+
     /** Fees are only summarised in the payout currency, where amount and fee are surely one currency. */
     private const FEE_CURRENCY = 'USD';
 
@@ -39,6 +46,7 @@ final class PaymentFactHandler implements BuymeacoffeeEventHandler
     public function __construct(
         private CanonicalFactRegistry $facts,
         private EventPublisher $publisher,
+        private FactQueries $queries,
         private ?\Closure $clock = null,
     ) {
     }
@@ -109,7 +117,7 @@ final class PaymentFactHandler implements BuymeacoffeeEventHandler
 
             // A test-button event is recorded apart and never announced; a replay or conflict is not announced twice.
             if ($result->status === CanonicalFactResult::CREATED && $environment === 'live') {
-                $this->publish($connection, $kind, $receipt, $result, $money, $occurred, $context);
+                $this->publish($connection, $kind, $environment, $receipt, $result, $money, $occurred, $context);
             }
         });
     }
@@ -177,12 +185,7 @@ final class PaymentFactHandler implements BuymeacoffeeEventHandler
 
     private function originalFact(string $account, string $environment, string $receipt): ?string
     {
-        $id = DB::table('afina_facts')
-            ->where('provider', self::PROVIDER)->where('account_key', $account)->where('environment', $environment)
-            ->where('kind', self::CAPTURED)->where('receipt_id', $receipt)->where('quarantine_key', '')
-            ->value('fact_id');
-
-        return is_string($id) ? $id : null;
+        return $this->queries->find(self::PROVIDER, $account, $environment, self::CAPTURED, $receipt)?->factId;
     }
 
     private function opaque(mixed $value): ?string
@@ -207,36 +210,34 @@ final class PaymentFactHandler implements BuymeacoffeeEventHandler
     }
 
     /** @param array<string, mixed> $context */
-    private function publish(Connection $connection, string $kind, string $receipt, CanonicalFactResult $result, Money $money, string $occurred, array $context): void
+    private function publish(Connection $connection, string $kind, string $environment, string $receipt, CanonicalFactResult $result, Money $money, string $occurred, array $context): void
     {
-        $recorded = max($occurred, Timestamp::format((new \DateTimeImmutable())->setTimestamp($this->now())));
-        $payload = array_filter([
-            'fact_id' => $result->factId,
-            'ledger_kind' => $kind === self::REFUNDED ? 'refund' : 'final',
+        $common = [
+            'source' => self::PROVIDER,
+            'entityId' => $receipt,
+            'occurredAt' => $occurred,
+            'money' => $money,
+            'ledgerKind' => self::LEDGER_KIND,
             'provider' => self::PROVIDER,
-            'provider_ref' => $receipt,
-            'family' => $context['family'],
-            'amount_minor' => $money->amount_minor,
-            'currency' => $money->currency,
-            'fee_amount_minor' => $context['fee_amount_minor'] ?? null,
-            'supporter_id' => $context['supporter_id'] ?? null,
-            'extras' => $context['extras'] ?? null,
-            'refund_of_fact_id' => $context['refund_of_fact_id'] ?? null,
-        ], static fn ($v) => $v !== null);
+            'providerRef' => $receipt,
+            'environment' => $environment,
+            'allocations' => [], // a payment on Buy Me a Coffee pays no shop order
+            // A refund's `fees` are fees of the refund itself; its `application_fee` is the capture's, already reported there.
+            'fees' => $kind === self::CAPTURED && isset($context['fee_amount_minor'])
+                ? [new PaymentFee(new Money($context['fee_amount_minor'], $money->currency), PaymentFee::PLATFORM)] : [],
+            'factId' => $result->factId,
+            'extras' => array_filter([
+                'family' => $context['family'],
+                'supporter_id' => $context['supporter_id'] ?? null,
+                'items' => $context['extras'] ?? null,
+            ], static fn ($v) => $v !== null),
+            'connectionId' => $connection->id(),
+            'eventId' => $result->eventId,
+            'recordedAt' => max($occurred, Timestamp::format((new \DateTimeImmutable())->setTimestamp($this->now()))),
+        ];
 
-        $this->publisher->publish(new IntegrationEvent(
-            (string) $result->eventId,
-            $kind === self::REFUNDED ? 'PaymentRefunded' : 'PaymentCaptured',
-            1,
-            'buymeacoffee',
-            'payment',
-            $receipt,
-            $connection->id(),
-            $occurred,
-            $recorded,
-            IntegrationEvent::newId(),
-            null,
-            $payload,
-        ));
+        $this->publisher->publish($kind === self::REFUNDED
+            ? PaymentEvents::refunded(...$common, refundOf: new PaymentReference($context['refund_of_fact_id'] ?? null, $context['refund_of_receipt']))
+            : PaymentEvents::captured(...$common));
     }
 }

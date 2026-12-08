@@ -20,8 +20,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class SubscriptionStateHandler implements BuymeacoffeeEventHandler
 {
-    public const TABLE = 'afina_bmc_subscriptions';
-    public const ACTIVITY_TABLE = 'afina_bmc_activity';
+    public const TABLE = 'bmc_subscriptions';
+    public const ACTIVITY_TABLE = 'bmc_activity';
     public const EVENT_TYPE = 'SupportStatusChanged';
 
     private const RANK = ['active' => 0, 'paused' => 1, 'canceled' => 2];

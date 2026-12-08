@@ -257,3 +257,33 @@ it('keeps the synchronous intake path fast on SQLite', function () {
     // The contract is 1 s p95; the bound is generous to stay stable on slow machines.
     expect($times[(int) floor(0.95 * (count($times) - 1))])->toBeLessThan(1000.0);
 });
+
+it('registers no webhook handler on an aFina too old for the package, logs why once, and lets the kernel refuse', function () {
+    $logger = new class extends \Psr\Log\AbstractLogger {
+        public array $records = [];
+
+        public function log($level, string|\Stringable $message, array $context = []): void
+        {
+            $this->records[] = [$level, (string) $message];
+        }
+    };
+    $this->app->instance(\Psr\Log\LoggerInterface::class, $logger);
+    $this->app->instance(\Elcreator\aFina\Connections\ConnectionRepository::class, $this->repo);
+    $this->app->instance(\Elcreator\aFinaBuymeacoffee\KernelSupport::class, new \Elcreator\aFinaBuymeacoffee\KernelSupport(
+        static fn (string $class) => $class !== \Elcreator\aFina\Facts\FactQueries::class,
+    ));
+    (new aFinaBuymeacoffeeServiceProvider($this->app))->register();
+    $this->app->singleton(WebhookRegistry::class);
+    $registry = $this->app->make(WebhookRegistry::class);
+    $receipts = new WebhookReceipts();
+    $intake = new ConnectorWebhookIntake($this->repo, $registry, $receipts, new SynchronousWebhookHandoff($registry, $receipts));
+
+    expect($registry->verifier('buymeacoffee'))->toBeNull()
+        ->and($registry->processor('buymeacoffee'))->toBeNull()
+        ->and($intake->handle($this->connection->publicId(), bmcRequest(bmcFixture()))->status)->toBe(404)
+        ->and(($this->receipts)())->toHaveCount(0)
+        ->and($logger->records)->toHaveCount(1)
+        ->and($logger->records[0][0])->toBe('error')
+        ->and($logger->records[0][1])->toContain('Elcreator\\aFina\\Facts\\FactQueries')
+        ->and($logger->records[0][1])->toContain('too old');
+});
