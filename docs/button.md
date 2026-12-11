@@ -4,7 +4,7 @@
 [[bmcButton? &slug=`your-page` &text=`Support me` &color=`#FFDD00`]]
 ```
 
-Defaults come from `cms.settings.aFinaBuymeacoffee.button` (`slug`, `text`, `color`); snippet parameters override them.
+Defaults come from `cms.settings.aFinaBuymeacoffee.button` (`slug`, `text`, `color`); snippet parameters override them. All options: [Configuration reference](configuration.md).
 Optional `&nonce=` is copied onto the inline loader script for a CSP that uses nonces.
 The snippet needs no aFina connection.
 

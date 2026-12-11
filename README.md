@@ -48,6 +48,7 @@ php artisan migrate
 
 - [Events for consumers](docs/events.md): event members, fees, memberships, table renames.
 - [Button snippet and Content Security Policy](docs/button.md)
+- [Configuration reference](docs/configuration.md): every option and where it is set.
 
 ## License
 
