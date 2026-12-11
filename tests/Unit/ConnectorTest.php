@@ -88,7 +88,7 @@ it('declares notifications only and no money operations', function () {
 it('merges its config under cms.settings.aFinaBuymeacoffee', function () {
     (new aFinaBuymeacoffeeServiceProvider($this->app))->register();
 
-    expect($this->app['config']->get('cms.settings.aFinaBuymeacoffee.enable'))->toBeTrue();
+    expect($this->app['config']->get('cms.settings.aFinaBuymeacoffee.enabled'))->toBeTrue();
 });
 
 it('builds the webhook URL from the public id and not the internal id', function () {
@@ -209,4 +209,37 @@ it('reports an aFina too old for the package as an unhealthy connection', functi
         ->and($check[0]['message'])->toBe('aFinaBuymeacoffee::global.health_kernel_too_old')
         ->and((new BuymeacoffeeConnector($repo, fn () => 'https://site.example.test'))->health($connection)['ok'])->toBeTrue()
         ->and((new \Elcreator\aFinaBuymeacoffee\KernelSupport())->missing())->toBe([]);
+});
+
+it('registers nothing in the kernel or the CMS when disabled', function () {
+    $registry = new ConnectorRegistry();
+    $webhooks = new \Elcreator\aFina\Webhooks\WebhookRegistry();
+    $this->app->instance(ConnectorRegistry::class, $registry);
+    $this->app->instance(\Elcreator\aFina\Webhooks\WebhookRegistry::class, $webhooks);
+    $this->app['config']->set('cms.settings.aFinaBuymeacoffee.enabled', false);
+    BmcTestCore::$snippets = [];
+
+    $provider = new aFinaBuymeacoffeeServiceProvider($this->app);
+    $provider->register();
+    $this->app->instance('translator', new Translator(new FileLoader(new Filesystem(), bmcPath('lang')), 'en'));
+    $provider->boot();
+    $this->app->make(ConnectorRegistry::class);
+
+    expect($registry->has('buymeacoffee'))->toBeFalse()
+        ->and($webhooks->verifier('buymeacoffee'))->toBeNull()
+        ->and(BmcTestCore::$snippets)->toBe([]);
+});
+
+it('registers connector and snippet when enabled', function () {
+    $registry = new ConnectorRegistry();
+    $this->app->instance(ConnectorRegistry::class, $registry);
+    BmcTestCore::$snippets = [];
+
+    $provider = new aFinaBuymeacoffeeServiceProvider($this->app);
+    $provider->register();
+    $this->app->instance('translator', new Translator(new FileLoader(new Filesystem(), bmcPath('lang')), 'en'));
+    $provider->boot();
+
+    expect($registry->has('buymeacoffee'))->toBeTrue()
+        ->and(BmcTestCore::$snippets)->toHaveKey('bmcButton');
 });

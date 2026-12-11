@@ -33,6 +33,11 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(dirname(__DIR__) . '/config/aFinaBuymeacoffee.php', 'cms.settings.' . self::NAME);
 
+        // The package holds no data-subject listeners, so a disabled package registers nothing else.
+        if (!self::enabled()) {
+            return;
+        }
+
         $this->app->singletonIf(KernelSupport::class, static fn () => new KernelSupport());
 
         $this->app->singleton(BuymeacoffeeConnector::class, fn ($app) => new BuymeacoffeeConnector(
@@ -92,10 +97,20 @@ class aFinaBuymeacoffeeServiceProvider extends ServiceProvider
         }
     }
 
+    public static function enabled(): bool
+    {
+        return (bool) config('cms.settings.' . self::NAME . '.enabled', true);
+    }
+
     public function boot(): void
     {
         $this->loadMigrationsFrom(dirname(__DIR__) . '/database/migrations');
         $this->loadTranslationsFrom(dirname(__DIR__) . '/lang', self::NAME);
+
+        if (!self::enabled()) {
+            return;
+        }
+
         $this->registerSnippets();
     }
 

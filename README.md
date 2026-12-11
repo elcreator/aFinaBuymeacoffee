@@ -44,6 +44,17 @@ php artisan migrate
    published. A test that succeeds there does not prove the live connection is set up; the live connection is
    confirmed by its first real event.
 
+## Turning the package off
+
+Set `AFINABUYMEACOFFEE_ENABLED=false` (or `enabled` in the config override file). The package then registers no
+connector, no webhook endpoint and no `bmcButton` snippet. Migrations, config and translations stay. The package stores
+no personal data of its own, so there are no erasure or export listeners to keep.
+
+Webhooks that arrive while the package is off are not processed and no events are published for them, so they do not
+reach consumers after you turn it back on. To pause temporarily without losing events, pause the package's consumer in
+Manager (Deliveries) or disable the connection with `afina:connection:disable`; the queue keeps filling meanwhile. For
+a staging copy of the site, set `AFINABUYMEACOFFEE_ENABLED=false`.
+
 ## Documentation
 
 - [Events for consumers](docs/events.md): event members, fees, memberships, table renames.

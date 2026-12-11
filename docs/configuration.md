@@ -17,7 +17,7 @@ environment variables, so copy the whole section and change the keys you need.
 
 | Key | Environment variable | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `enable` | `AFINABUYMEACOFFEE_ENABLE` | bool | `true` | Declared in the config file. The package code does not read it today, so it has no effect. |
+| `enabled` | `AFINABUYMEACOFFEE_ENABLED` | bool | `true` | `false` turns the package off: it registers no connector, webhook or button snippet. Migrations, config and translations stay. |
 | `silent_days` | `AFINABUYMEACOFFEE_SILENT_DAYS` | int | `35` | Days without any event, while subscriptions are active, before the connection health warns that the webhook may be disabled. `0` turns the warning off. |
 | `button.slug` | `AFINABUYMEACOFFEE_BUTTON_SLUG` | string | empty | Default Buy Me a Coffee page name for the button snippet. |
 | `button.text` | `AFINABUYMEACOFFEE_BUTTON_TEXT` | string | empty | Default button label. Empty uses the translated default label. |
