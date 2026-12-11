@@ -1,7 +1,7 @@
 # aFinaBuymeacoffee
 
 aFinaBuymeacoffee helps Evolution CMS site owners show Buy Me a Coffee support and membership activity to their site by turning the
-service's signed webhooks into aFina payment events and a consent-friendly button snippet.
+service's signed webhooks into [aFina](https://github.com/elcreator/aFina) payment events and a consent-friendly button snippet.
 
 ## Features
 

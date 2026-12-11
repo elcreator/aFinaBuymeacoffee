@@ -1,6 +1,6 @@
 {
   "name": "elcreator/afinabuymeacoffee",
-  "description": "aFinaBuymeacoffee — Buy Me a Coffee support and membership notifications for Evolution CMS, built on the aFina integration kernel.",
+  "description": "aFinaBuymeacoffee helps Evolution CMS site owners show Buy Me a Coffee support and membership activity to their site by turning the service's signed webhooks into aFina payment events and a consent-friendly button snippet.",
   "type": "evolutioncms-plugin",
   "keywords": ["evo", "evocms", "evolution-cms", "buymeacoffee", "donations", "membership", "webhooks"],
   "license": "GPL-3.0-or-later",
