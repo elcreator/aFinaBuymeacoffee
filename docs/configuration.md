@@ -11,7 +11,9 @@ The package has two places to set things:
 ## Config file options
 
 The defaults live in `config/aFinaBuymeacoffee.php` and are merged under `cms.settings.aFinaBuymeacoffee`. Each option
-can be set by an environment variable, or by a file in your site that overrides the key.
+can be set by an environment variable, or by a file in your site that overrides the key. The file is merged by
+top-level key only: returning a `button` section replaces the whole default section, including the defaults read from
+environment variables, so copy the whole section and change the keys you need.
 
 | Key | Environment variable | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
