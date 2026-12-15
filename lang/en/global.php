@@ -10,6 +10,8 @@ return [
 
     'field_label' => 'Display name',
     'field_signing_secret' => 'Signing secret',
+    'field_account_help' => 'A short name for this connection, such as main: letters, digits, dots, dashes or underscores. It cannot be changed later.',
+    'field_signing_secret_help' => 'From your Buy Me a Coffee webhook page. You get it once you have entered the webhook address of this connection there.',
 
     'webhook_url_help' => 'Paste this address into your Buy Me a Coffee dashboard under Integrations, Webhooks.',
 

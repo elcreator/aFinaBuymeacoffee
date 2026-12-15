@@ -33,7 +33,7 @@ php artisan migrate
 ## Quick start
 
 1. In the EVO manager, open Modules > aFina > Connections > *Add connection* and pick Buy Me a Coffee
-   (environment `live`). Leave the signing secret empty for now: the connection stays `pending_auth` until step 3.
+   (environment `live`, a short account name such as `main`). The signing secret comes later: the connection stays `pending_auth` until step 3.
    A live connection refuses the dashboard's test button; a `test` connection accepts only that button.
 2. Paste the connection's webhook address into your Buy Me a Coffee dashboard under Integrations, Webhooks:
    `https://<your site>/afina/webhooks/<public id of the connection>` (the connection check reports it as

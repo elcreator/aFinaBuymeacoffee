@@ -18,6 +18,8 @@ use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionHealth;
 final class BuymeacoffeeConnector implements ConnectorInterface
 {
     public const ID = 'buymeacoffee';
+    /** The owner's short name for the connection. */
+    public const ACCOUNT_PATTERN = '[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}';
 
     /** @param \Closure(): string $siteUrl public base URL of the site */
     public function __construct(private ConnectionRepository $connections, private \Closure $siteUrl, private ?SubscriptionHealth $subscriptions = null, private ?KernelSupport $kernel = null)
@@ -26,11 +28,14 @@ final class BuymeacoffeeConnector implements ConnectorInterface
 
     public static function manifest(): ConnectorManifest
     {
-        $field = static fn (string $key, string $type, bool $required = false): array => [
+        $field = static fn (string $key, string $type, bool $required = false, array $more = []): array => $more + [
             'key' => $key, 'type' => $type, 'label' => 'aFinaBuymeacoffee::global.field_' . $key, 'required' => $required,
         ];
 
         return new ConnectorManifest(
+            // aFina before 0.1.72 takes no account form.
+            ...(property_exists(ConnectorManifest::class, 'accountPattern')
+                ? ['accountPattern' => self::ACCOUNT_PATTERN, 'accountHelp' => 'aFinaBuymeacoffee::global.field_account_help'] : []),
             id: self::ID,
             labelKey: 'aFinaBuymeacoffee::global.connector_buymeacoffee',
             package: 'elcreator/afinabuymeacoffee',
@@ -38,7 +43,7 @@ final class BuymeacoffeeConnector implements ConnectorInterface
             type: 'notifications',
             domains: ['support', 'membership'],
             publicSettings: [$field('label', 'string')],
-            secretSettings: [$field('signing_secret', 'string', true)],
+            secretSettings: [$field('signing_secret', 'string', true, ['pattern' => '\S{1,256}', 'help' => 'aFinaBuymeacoffee::global.field_signing_secret_help', 'after_create' => true])],
             operations: [],
             environments: ConnectionSettings::ENVIRONMENTS,
             connectorClass: self::class,
