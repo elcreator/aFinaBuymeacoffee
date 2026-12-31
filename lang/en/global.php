@@ -18,7 +18,6 @@ return [
     'health_ok' => 'The connection is ready to receive notifications.',
     'health_secret' => 'Signing secret',
     'health_secret_missing' => 'The signing secret is not set. Copy it from the webhook page of your Buy Me a Coffee dashboard.',
-    'health_status' => 'Connection status',
     'health_silent' => 'Webhook activity',
     'health_silent_message' => 'Subscriptions are active but no Buy Me a Coffee event has arrived for a long time. The webhook may have been disabled by Buy Me a Coffee after repeated failed deliveries; check it in your dashboard.',
     'health_kernel' => 'aFina version',
