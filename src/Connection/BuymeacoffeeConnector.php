@@ -10,6 +10,7 @@ use Elcreator\aFina\Connectors\ConnectorManifest;
 use Elcreator\aFinaBuymeacoffee\aFinaBuymeacoffeeServiceProvider;
 use Elcreator\aFinaBuymeacoffee\KernelSupport;
 use Elcreator\aFinaBuymeacoffee\Subscriptions\SubscriptionHealth;
+use Illuminate\Container\Container;
 
 /**
  * Buy Me a Coffee: notifications only. The payment happens on their side; the site
@@ -66,7 +67,8 @@ final class BuymeacoffeeConnector implements ConnectorInterface
     }
 
     /**
-     * Local checks only: nothing can be probed on the Buy Me a Coffee side.
+     * Local checks only: nothing can be probed on the Buy Me a Coffee side. The connection's own status is not one of
+     * them: aFina derives it from this answer.
      *
      * @return array<string, mixed>
      */
@@ -76,7 +78,6 @@ final class BuymeacoffeeConnector implements ConnectorInterface
         $checks = [
             ['name' => 'aFinaBuymeacoffee::global.health_secret', 'ok' => $connection->hasCredentials(),
                 'message' => $connection->hasCredentials() ? null : 'aFinaBuymeacoffee::global.health_secret_missing'],
-            ['name' => 'aFinaBuymeacoffee::global.health_status', 'ok' => $connection->status() === 'active', 'message' => null],
         ];
 
         if ($this->kernel !== null && $this->kernel->missing() !== []) {
@@ -88,7 +89,7 @@ final class BuymeacoffeeConnector implements ConnectorInterface
         }
 
         // A warning is advice, not a failure: it does not turn the connection unhealthy.
-        $ok = !in_array(false, array_column($checks, 'ok'), true);
+        $failed = array_values(array_filter($checks, static fn (array $check) => !$check['ok']));
 
         if ($this->subscriptions?->silent($connection)) {
             $checks[] = ['name' => 'aFinaBuymeacoffee::global.health_silent', 'ok' => false, 'level' => 'warning',
@@ -96,10 +97,17 @@ final class BuymeacoffeeConnector implements ConnectorInterface
         }
 
         return [
-            'ok' => $ok,
-            'message' => 'aFinaBuymeacoffee::global.health_ok',
+            'ok' => $failed === [],
+            'message' => self::translate($failed[0]['message'] ?? 'aFinaBuymeacoffee::global.health_ok'),
             'webhook_url' => $this->webhookUrl($connection),
             'checks' => $checks,
         ];
+    }
+
+    private static function translate(string $key): string
+    {
+        $app = Container::getInstance();
+
+        return $app->bound('translator') ? (string) $app->make('translator')->get($key) : $key;
     }
 }
