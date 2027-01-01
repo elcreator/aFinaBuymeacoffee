@@ -12,7 +12,7 @@ service's signed webhooks into [aFina](https://github.com/elcreator/aFina) payme
 
 ## Requirements
 
-aFina with the payment event contract (`Events\Payments\PaymentEvents`) and the fact queries (`Facts\FactQueries`).
+aFina 0.1.68 or newer, with the payment event contract (`Events\Payments\PaymentEvents`) and the fact queries (`Facts\FactQueries`).
 With an older aFina the package registers no webhook handler: the kernel refuses deliveries with 404 (Buy Me a Coffee
 retries them for a few hours), the log gets one error naming the missing classes, and the connection health reports
 aFina as too old. The button snippet keeps working.
@@ -26,9 +26,12 @@ provider registers itself through Laravel package discovery. Run the migrations 
 
 ```sh
 cd core
-composer require elcreator/afinabuymeacoffee
+php artisan package:installrequire elcreator/afinabuymeacoffee "*"
 php artisan migrate
 ```
+
+The CMS's own command adds the package to `core/custom/composer.json` and puts the previous state back when the
+installation fails.
 
 ## Quick start
 

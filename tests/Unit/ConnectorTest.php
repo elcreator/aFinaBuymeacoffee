@@ -47,7 +47,8 @@ it('boots on the kernel alone, without sCommerce, Finance, aDolibarr or aSync', 
 
     expect($deps)->not->toContain('seiger/scommerce', 'elcreator/adolibarr', 'elcreator/async')
         ->and($composer['license'])->toBe('GPL-3.0-or-later')
-        ->and($composer['require'])->toHaveKey('elcreator/afina');
+        ->and($composer['require']['elcreator/afina'])->toBe('^0.1.68 || dev-main')
+        ->and(file_get_contents(bmcPath('README.md')))->toContain('aFina 0.1.68 or newer');
 
     $sources = bmcSources();
 
